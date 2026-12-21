@@ -1,0 +1,45 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+A single-page ASP.NET Core (.NET 10) chatbot that answers recruiters' questions using only `resume.md`, through the official `Anthropic` NuGet SDK. The owner is learning: keep the code small, with short plain-language comments, and explain changes simply.
+
+## Commands
+
+```bash
+dotnet build
+dotnet run      # http://localhost:5229 (port set in Properties/launchSettings.json)
+```
+
+There is no test project or linter. `wwwroot/index.html` has no build step.
+
+Ask a question without the page (`conversationId` must be a non-empty GUID; reuse it for follow-ups):
+
+```bash
+curl -N localhost:5229/api/chat -H 'content-type: application/json' \
+  -d '{"conversationId":"11111111-1111-1111-1111-111111111111","message":"What are their skills?"}'
+```
+
+This calls the real API and costs money. To test streaming, history or error handling for free, set `ANTHROPIC_BASE_URL` to a local fake server that returns Messages API server-sent events. `ANTHROPIC_API_KEY` must still be set, but any value works.
+
+The real `ANTHROPIC_API_KEY` comes from a GitHub Codespaces secret. After it is added or changed, the Codespace needs a restart.
+
+## Architecture
+
+`wwwroot/index.html` → `POST /api/chat` (`Program.cs`) → `ResumeChat.AskAsync` (`ResumeChat.cs`) → Claude. Text streams back the same way, as plain `text/plain` chunks rather than JSON or SSE.
+
+- **Errors are part of the answer text.** `AskAsync` writes friendly messages into the stream with status 200, because streaming may already have started. Only invalid input returns 400. Details go to the server log, never to the page.
+- **The browser owns the conversation ID; the server owns the history.** "New chat" just generates a new GUID. Conversations live in `IMemoryCache` with a one-hour sliding expiry, so an app restart clears them.
+- **The system prompt is fixed when a conversation starts.** It is `Rules` plus the contents of `resume.md` at that moment, so resume edits need "New chat" but no restart. Don't change it mid-conversation: Claude's thinking blocks are tied to the exact conversation that produced them.
+- **History is append-only and saved only after success.** The question and answer are added together, so failed, cancelled or refused answers leave no trace. Answers are stored with all their content blocks (including thinking), not just the text.
+- **One question at a time per conversation**, enforced by `Conversation.Lock`.
+
+## Model settings
+
+`claude-opus-5-5` was chosen by the owner. It always uses thinking and rejects attempts to disable it; use `Effort` to trade speed against depth.
+
+## Resume content
+
+`resume.md` holds only facts from https://phani6271.github.io. Never invent or infer details. The repository is public, so don't add a phone number or home address. The bot treats text in `[square brackets]` as an unfilled placeholder.
