@@ -64,6 +64,14 @@ Open the forwarded port (5229) from the **Ports** tab in Codespaces. Press Ctrl+
 To see the saved questions, add `/admin` to the end of the address. Type anything as the username,
 and your `ADMIN_PASSWORD` as the password.
 
+## Test it
+
+```bash
+dotnet test
+```
+
+The tests are free and need no setup. They never call Claude, and they use a temporary database instead of yours.
+
 ## How it works
 
 | File | Purpose |
@@ -75,6 +83,7 @@ and your `ADMIN_PASSWORD` as the password.
 | `Migrations/` | Generated code that creates the table |
 | `.devcontainer/` | Sets up the Codespace and starts SQL Server |
 | `wwwroot/index.html` | The chat page |
+| `tests/` | Automated tests |
 | `resume.md` | The only facts the bot may use |
 
 The chat Claude remembers is kept in memory: it disappears after an hour without questions, or when the app restarts.
