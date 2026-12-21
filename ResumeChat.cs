@@ -165,8 +165,8 @@ public class ResumeChat(
         });
     }
 
-    // Keeps a permanent copy for the /admin page.
-    private async Task SaveToDatabaseAsync(SavedQuestion row)
+    // Keeps a permanent copy for the /admin page. Public so the tests can call it without asking Claude.
+    public async Task SaveToDatabaseAsync(SavedQuestion row)
     {
         // Already reported once when the app started.
         if (string.IsNullOrWhiteSpace(config.GetConnectionString("Default"))) return;

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ResumeChatbot.csproj" />
+  <Project Path="tests/ResumeChatbot.Tests.csproj" />
+</Solution>

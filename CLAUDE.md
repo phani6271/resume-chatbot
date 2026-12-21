@@ -20,7 +20,13 @@ dotnet tool restore
 dotnet ef migrations add DescribeTheChange
 ```
 
-There is no test project or linter. `wwwroot/index.html` has no build step.
+Run the tests. They are free: they never call Claude or touch SQL Server.
+
+```bash
+dotnet test
+```
+
+There is no linter. `wwwroot/index.html` has no build step.
 
 Ask a question without the page (`conversationId` must be a non-empty GUID; reuse it for follow-ups):
 
