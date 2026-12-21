@@ -26,6 +26,8 @@ This calls the real API and costs money. To test streaming, history or error han
 
 The real `ANTHROPIC_API_KEY` comes from a GitHub Codespaces secret. After it is added or changed, the Codespace needs a restart.
 
+Never put API keys or connection strings in code or any other committed file. Read them from environment variables.
+
 ## Architecture
 
 `wwwroot/index.html` → `POST /api/chat` (`Program.cs`) → `ResumeChat.AskAsync` (`ResumeChat.cs`) → Claude. Text streams back the same way, as plain `text/plain` chunks rather than JSON or SSE.
