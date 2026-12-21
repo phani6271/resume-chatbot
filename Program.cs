@@ -1,3 +1,6 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 const int MaxQuestionLength = 2000;
@@ -11,6 +14,24 @@ builder.Services.AddSingleton<ResumeChat>(); // One shared ResumeChat for the wh
 var connectionString = builder.Configuration.GetConnectionString("Default");
 builder.Services.AddDbContextFactory<ChatDb>(options => options.UseSqlServer(connectionString,
     sql => sql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5), errorNumbersToAdd: null)));
+
+// Limit how often each visitor can call us. Every question costs money, and a limit on
+// /admin slows down password guessing. The counts are in memory, so a restart clears them.
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy("chat", http => LimitPerVisitor(http, requests: 30, TimeSpan.FromMinutes(10)));
+    options.AddPolicy("admin", http => LimitPerVisitor(http, requests: 10, TimeSpan.FromMinutes(1)));
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancel) =>
+    {
+        context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+        await context.HttpContext.Response.WriteAsync("Too many requests. Please wait a few minutes and try again.", cancel);
+    };
+});
+
+// Behind a proxy (like Codespaces), the visitor's real address is in the X-Forwarded-For header.
+// By default .NET only believes this header when the proxy is on this same machine.
+builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.XForwardedFor);
 
 var app = builder.Build();
 
@@ -34,9 +55,12 @@ else
     }
 }
 
+app.UseForwardedHeaders(); // Must come before the rate limiter, which needs the address.
+
 // Serve wwwroot/index.html when someone opens the site.
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRateLimiter();
 
 // The page sends each question here.
 app.MapPost("/api/chat", async (ChatRequest request, ResumeChat chat, HttpContext http) =>
@@ -56,12 +80,18 @@ app.MapPost("/api/chat", async (ChatRequest request, ResumeChat chat, HttpContex
         await http.Response.WriteAsync(text, http.RequestAborted);
         await http.Response.Body.FlushAsync(http.RequestAborted); // Send this piece now, don't wait for more.
     }, http.RequestAborted);
-});
+}).RequireRateLimiting("chat");
 
 // The owner's private list of saved questions.
-app.MapGet("/admin", AdminPage.ShowAsync);
+app.MapGet("/admin", AdminPage.ShowAsync).RequireRateLimiting("admin");
 
 app.Run();
+
+// Gives each visitor (one IP address) their own counter, which starts again after each window.
+static RateLimitPartition<string> LimitPerVisitor(HttpContext http, int requests, TimeSpan window) =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = requests, Window = window });
 
 // The shape of the JSON the page sends us.
 record ChatRequest(Guid ConversationId, string? Message);

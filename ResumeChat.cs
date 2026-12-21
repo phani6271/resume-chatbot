@@ -141,6 +141,14 @@ public class ResumeChat(
             return;
         }
 
+        // The answer hit MaxTokens, so it stops partway. Say so, and don't save it.
+        if (answer.StopReason == "max_tokens")
+        {
+            logger.LogWarning("An answer was cut off because it reached MaxTokens.");
+            await write("\n\nSorry, this answer was too long and got cut off. Please try a more specific question.");
+            return;
+        }
+
         // Save only after success, so a failed answer never leaves a half-finished history.
         conversation.Messages.Add(userMessage);
         conversation.Messages.Add(new AssistantMessageParam
