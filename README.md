@@ -5,8 +5,7 @@
 A chat page where recruiters can ask questions about my resume and get answers straight away.
 Claude answers using only the facts in [`resume.md`](resume.md). If the answer isn't there, it says "I don't know" instead of guessing.
 
-> **Screenshot coming soon.**
-<!-- To add one: save it as docs/screenshot.png, then replace the line above with ![The chat page](docs/screenshot.png) -->
+![The chat page answering "What are the skills you have covered till now?" with skills grouped by area](docs/screenshot.png)
 
 ## Features
 
