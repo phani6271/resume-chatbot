@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resume chat</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 720px; height: 100dvh; padding: 16px; display: flex; flex-direction: column; gap: 12px; font: 16px/1.5 system-ui, sans-serif; color: #1f2933; background: #f7f8fa; }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    #messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .message { max-width: 85%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .user { align-self: flex-end; background: #1d5fa8; color: white; }
+    .bot { align-self: flex-start; background: white; border: 1px solid #d5dae1; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; border: 1px solid #8a94a3; border-radius: 8px; }
+    button { padding: 10px 16px; font: inherit; border: 1px solid #1d5fa8; border-radius: 8px; background: #1d5fa8; color: white; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #new-chat { background: transparent; color: #1d5fa8; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ask about my resume</h1>
+    <button id="new-chat" type="button">New chat</button>
+  </header>
+  <main id="messages" aria-live="polite"></main>
+  <form id="form">
+    <input id="question" aria-label="Your question" placeholder="Ask a question about my experience" maxlength="2000" autocomplete="off" required autofocus>
+    <button id="send">Send</button>
+  </form>
+
+  <script>
+    const messages = document.getElementById("messages");
+    const form = document.getElementById("form");
+    const question = document.getElementById("question");
+    const send = document.getElementById("send");
+
+    let conversationId; // Tells the server which chat a question belongs to.
+    let controller;     // Lets us cancel an answer that is still arriving.
+
+    function addMessage(kind, text) {
+      const bubble = document.createElement("div");
+      bubble.className = "message " + kind;
+      bubble.textContent = text; // textContent shows text as text; it never runs it as HTML.
+      messages.append(bubble);
+      messages.scrollTop = messages.scrollHeight;
+      return bubble;
+    }
+
+    function startNewChat() {
+      controller?.abort();
+      conversationId = crypto.randomUUID();
+      messages.replaceChildren();
+      addMessage("bot", "Hi! Ask me anything about this resume.");
+      send.disabled = false;
+      question.focus();
+    }
+
+    async function ask(text) {
+      const myController = controller = new AbortController();
+      send.disabled = true;
+      addMessage("user", text);
+      const bubble = addMessage("bot", "…");
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId, message: text }),
+          signal: myController.signal,
+        });
+
+        // Read the answer piece by piece as the server sends it.
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let answer = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          answer += value;
+          bubble.textContent = answer.trimStart();
+          messages.scrollTop = messages.scrollHeight;
+        }
+        if (!answer) bubble.textContent = "Sorry, something went wrong. Please try again.";
+      } catch {
+        if (!myController.signal.aborted) bubble.textContent = "Connection lost. Please try again.";
+      } finally {
+        // Skip this if "New chat" was clicked and a newer question is already running.
+        if (controller === myController) send.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault(); // Stop the browser from reloading the page.
+      const text = question.value.trim();
+      if (!text || send.disabled) return;
+      question.value = "";
+      ask(text);
+    });
+    document.getElementById("new-chat").addEventListener("click", startNewChat);
+    startNewChat();
+  </script>
+</body>
+</html>
