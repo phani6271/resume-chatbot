@@ -1,7 +1,9 @@
+using System.Text;
 using Anthropic;
 using Anthropic.Exceptions;
 using Anthropic.Helpers;
 using Anthropic.Models.Messages;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 // One recruiter's chat: the instructions Claude was given, plus every message so far.
@@ -15,7 +17,9 @@ public class Conversation(string systemPrompt)
 }
 
 // Everything that talks to Claude lives here.
-public class ResumeChat(IMemoryCache cache, IWebHostEnvironment env, ILogger<ResumeChat> logger)
+public class ResumeChat(
+    IMemoryCache cache, IWebHostEnvironment env, IConfiguration config,
+    IDbContextFactory<ChatDb> dbFactory, ILogger<ResumeChat> logger)
 {
     private const string ModelName = "claude-opus-5-5";
     private const int MaxQuestionsPerConversation = 30;
@@ -74,7 +78,7 @@ public class ResumeChat(IMemoryCache cache, IWebHostEnvironment env, ILogger<Res
                 return;
             }
 
-            await StreamAnswerAsync(conversation, question, write, cancel);
+            await StreamAnswerAsync(conversationId, conversation, question, write, cancel);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -102,8 +106,10 @@ public class ResumeChat(IMemoryCache cache, IWebHostEnvironment env, ILogger<Res
     }
 
     private async Task StreamAnswerAsync(
-        Conversation conversation, string question, Func<string, Task> write, CancellationToken cancel)
+        Guid conversationId, Conversation conversation, string question, Func<string, Task> write, CancellationToken cancel)
     {
+        var askedAtUtc = DateTime.UtcNow;
+        var answerText = new StringBuilder(); // Collects the answer so we can save it at the end.
         var userMessage = new UserMessageParam { Content = question };
 
         var request = new MessageCreateParams
@@ -123,6 +129,7 @@ public class ResumeChat(IMemoryCache cache, IWebHostEnvironment env, ILogger<Res
         {
             if (streamEvent.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var text))
             {
+                answerText.Append(text.Text);
                 await write(text.Text);
             }
         }
@@ -140,6 +147,35 @@ public class ResumeChat(IMemoryCache cache, IWebHostEnvironment env, ILogger<Res
         {
             Content = answer.Content.Select(block => new ContentBlockParam(block.Json)).ToList(),
         });
+
+        await SaveToDatabaseAsync(new SavedQuestion
+        {
+            ConversationId = conversationId,
+            Question = question,
+            Answer = answerText.ToString().Trim(),
+            AskedAtUtc = askedAtUtc,
+        });
+    }
+
+    // Keeps a permanent copy for the /admin page.
+    private async Task SaveToDatabaseAsync(SavedQuestion row)
+    {
+        // Already reported once when the app started.
+        if (string.IsNullOrWhiteSpace(config.GetConnectionString("Default"))) return;
+
+        try
+        {
+            // Give up after 10 seconds, so a slow database can't hold up the next question.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var db = await dbFactory.CreateDbContextAsync(timeout.Token);
+            db.SavedQuestions.Add(row);
+            await db.SaveChangesAsync(timeout.Token);
+        }
+        catch (Exception ex)
+        {
+            // The visitor already has their answer, so only the log needs to know.
+            logger.LogError(ex, "Could not save the question to the database.");
+        }
     }
 
     private Conversation GetOrStartConversation(Guid id)

@@ -1,0 +1,13 @@
+// Describes the Codespace: which tools it has and what runs when it starts.
+{
+  "name": "Resume chatbot",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:3-10.0-noble",
+  "features": {
+    // Lets us run other containers (SQL Server) inside the Codespace.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  // Only the website is forwarded. The database stays inside the Codespace.
+  "forwardPorts": [5229],
+  // Runs every time the Codespace starts.
+  "postStartCommand": "bash .devcontainer/start-sql.sh"
+}
