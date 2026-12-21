@@ -39,11 +39,12 @@ Never put API keys or connection strings in code or any other committed file. Re
 
 `wwwroot/index.html` → `POST /api/chat` (`Program.cs`) → `ResumeChat.AskAsync` (`ResumeChat.cs`) → Claude. Text streams back the same way, as plain `text/plain` chunks rather than JSON or SSE.
 
-- **Errors are part of the answer text.** `AskAsync` writes friendly messages into the stream with status 200, because streaming may already have started. Only invalid input returns 400. Details go to the server log, never to the page.
+- **Errors are part of the answer text.** `AskAsync` writes friendly messages into the stream with status 200, because streaming may already have started. Only invalid input (400) and the rate limit (429) use error codes, and both send plain text the page can show. Details go to the server log, never to the page.
 - **The browser owns the conversation ID; the server owns the history.** "New chat" just generates a new GUID. Conversations live in `IMemoryCache` with a one-hour sliding expiry, so an app restart clears them.
 - **The system prompt is fixed when a conversation starts.** It is `Rules` plus the contents of `resume.md` at that moment, so resume edits need "New chat" but no restart. Don't change it mid-conversation: Claude's thinking blocks are tied to the exact conversation that produced them.
-- **History is append-only and saved only after success.** The question and answer are added together, so failed, cancelled or refused answers leave no trace. Answers are stored with all their content blocks (including thinking), not just the text.
+- **History is append-only and saved only after success.** The question and answer are added together, so failed, cancelled, refused or cut-off answers leave no trace. Answers are stored with all their content blocks (including thinking), not just the text.
 - **One question at a time per conversation**, enforced by `Conversation.Lock`.
+- **Rate limits are per IP address**, set in `Program.cs` for `/api/chat` and `/admin`, and kept in memory.
 - **SQL Server is a write-only log for the chat.** Each successful question and answer is saved for `/admin`, but never read back into a conversation. If the database is missing or down, log it and keep the chat working.
 - **`/admin` is for the owner only.** It uses HTTP Basic sign-in with `ADMIN_PASSWORD`, and stays locked when that isn't set. HTML-encode everything it shows, because visitors wrote it.
 - **`.devcontainer/start-sql.sh` runs SQL Server** in a container each time the Codespace starts. It takes the password from the connection string, so there is only one copy.

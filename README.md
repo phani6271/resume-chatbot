@@ -82,4 +82,8 @@ The database keeps a separate, permanent copy for you to read.
 
 ## Before making it public
 
-Add hosting, per-visitor rate limiting, and a spending limit on your API account. Every question costs money.
+Add hosting, and a spending limit on your API account. Every question costs money.
+
+The app already limits each visitor (by IP address) to 30 questions per 10 minutes, and `/admin` to 10 requests per minute.
+You can change these numbers in `Program.cs`. If your host puts a proxy on a different machine in front of the app,
+add that proxy to `ForwardedHeadersOptions`. Otherwise all visitors share one limit.
